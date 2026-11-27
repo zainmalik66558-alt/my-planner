@@ -115,6 +115,9 @@ body.cs-sharp .card,body.cs-sharp .t,body.cs-sharp .hb,body.cs-sharp .w,body.cs-
 @keyframes fall{to{transform:translateY(108vh) rotate(720deg)}}
 @media (prefers-reduced-motion:reduce){.conf{display:none}.m,.eye{animation:none}}
 .alertbar{display:flex;gap:10px;align-items:center;justify-content:space-between;background:color-mix(in srgb,var(--today) 14%,var(--sf));border:1px solid var(--today);border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:.9rem}
+input[type=email],input[type=password]{padding:10px 11px;border:1px solid var(--line);border-radius:10px;background:var(--sf);min-width:0}
+#au{position:fixed;inset:0;z-index:25;background:var(--bg);overflow:auto;padding:24px 16px;display:none}#au>div{max-width:420px;margin:0 auto}
+#acct{margin:14px 0}
 </style>
 </head>
 <body>
@@ -313,10 +316,55 @@ function bk(){return JSON.stringify({tasks:S.tasks,lists:LISTS,routine:R,focus:F
 mkb('Copy backup of my data',function(){try{navigator.clipboard.writeText(bk()).then(function(){toast('Backup copied. Paste it on your other device.')},function(){prompt('Copy your backup:',bk())})}catch(e){prompt('Copy your backup:',bk())}});
 mkb('Restore from backup',function(){var v=prompt('Paste your backup here');if(!v)return;try{var o=JSON.parse(v);if(o.tasks)S.tasks=o.tasks;if(o.lists)LISTS=o.lists;if(o.routine)R=o.routine;if(o.focus)F.log=o.focus;save();rSave();localStorage.setItem('lists1',JSON.stringify(LISTS));localStorage.setItem('focus1',JSON.stringify({log:F.log}));lRender();refresh();setMode(M);toast('Backup restored.')}catch(e){toast('That backup could not be read.')}});
 mkb('Reset all data',function(){if(confirm('Delete all tasks, habits and settings on this device?')){try{localStorage.clear()}catch(e){}location.reload()}});
-var hp=document.createElement('div');hp.innerHTML=`<details><summary>Your week</summary><div id='wks'></div></details><details><summary>Tips</summary><p>Tap a habit to check it off. Tap the pencil to rename it. Use Matrix to pick what to do first.</p></details><details><summary>About</summary><p>My Planner. Tasks, habits, calendar, focus timer and matrix in one place. Data is stored on this device.</p></details>`;$('drp').insertBefore(hp,$('drp').lastElementChild);
+var hp=document.createElement('div');hp.innerHTML=`<details><summary>Your week</summary><div id='wks'></div></details><details><summary>Tips</summary><p>Tap a habit to check it off. Tap the pencil to rename it. Use Matrix to pick what to do first.</p></details><details><summary>About</summary><p>My Planner. Tasks, habits, calendar, focus timer and matrix in one place. Your data is stored on this device and syncs when you are logged in.</p></details>`;$('drp').insertBefore(hp,$('drp').lastElementChild);
 var QS=['Small steps every day add up.','Progress, not perfection.','Start where you are.','One task at a time.','Done is better than perfect.','Show up today. That is the win.'];$('dq').textContent='“'+QS[new Date().getDate()%QS.length]+'”';
 function wkFill(){var H=R.habits,tot=0,best=0,fm=0;for(var i=0;i<7;i++){var k=back(i);tot+=H.length?H.filter(function(h){return h.log[k]}).length/H.length:0;fm+=F.log[k]||0}H.forEach(function(h){best=Math.max(best,streak(h))});var op=S.tasks.filter(function(t){return!t.done}).length,dn=S.tasks.length-op;$('wks').innerHTML='<p>Habit average: <b>'+Math.round(tot/7*100)+'%</b><br>Focus time: <b>'+fm+' min</b><br>Best streak: <b>'+best+' days</b><br>Tasks finished: <b>'+dn+'</b>, open: <b>'+op+'</b></p>'}
 mb.addEventListener('click',wkFill);
+var SB='https://xwzbkradzagnvurascgj.supabase.co',KEY='sb_publishable_juuvZJ7LwTbH_lQRA-eqCw_w_jtYanQ';
+var AU=null,busy=false,syncSt='',lastPushed='';
+try{AU=JSON.parse(localStorage.getItem('sb_sess')||'null')}catch(e){}
+function sbh(t){var h={'apikey':KEY,'Content-Type':'application/json'};if(t)h.Authorization='Bearer '+t;return h}
+async function sbAuth(path,body){var r=await fetch(SB+'/auth/v1/'+path,{method:'POST',headers:sbh(),body:JSON.stringify(body)});var j=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(j.msg||j.error_description||j.message||'Something went wrong');return j}
+function setSess(j){AU={at:j.access_token,rt:j.refresh_token,exp:Date.now()+(j.expires_in||3600)*1000,id:j.user&&j.user.id,email:j.user&&j.user.email};try{localStorage.setItem('sb_sess',JSON.stringify(AU))}catch(e){}}
+function logout(){AU=null;lastPushed='';try{localStorage.removeItem('sb_sess')}catch(e){}acctRender()}
+async function token(){if(!AU)return null;if(Date.now()>AU.exp-60000){try{var j=await sbAuth('token?grant_type=refresh_token',{refresh_token:AU.rt});j.user=j.user||{id:AU.id,email:AU.email};setSess(j)}catch(e){if(e instanceof TypeError)return AU.at;logout();return null}}return AU.at}
+function bundle(){return{tasks:S.tasks,lists:LISTS,routine:R,focus:F.log,prefs:{th:PF.th,ap:PF.ap,cs:PF.cs,name:PF.name,av:PF.av}}}
+function hasLocal(){return S.tasks.length>0||Object.keys(F.log).length>0||R.habits.some(function(h){return Object.keys(h.log).length>0})}
+function applyB(b){if(b.tasks)S.tasks=b.tasks;if(b.lists&&b.lists.length)LISTS=b.lists;if(b.routine&&Array.isArray(b.routine.habits))R=b.routine;if(b.focus)F.log=b.focus;if(b.prefs)['th','ap','cs','name','av'].forEach(function(k){if(b.prefs[k]!==undefined)PF[k]=b.prefs[k]});
+try{localStorage.setItem('todo2',JSON.stringify(S.tasks));localStorage.setItem('routine1',JSON.stringify(R));localStorage.setItem('lists1',JSON.stringify(LISTS));localStorage.setItem('focus1',JSON.stringify({log:F.log}));prefSave()}catch(e){}
+applyTheme();pRender();lRender();setMode(M)}
+async function pull(){var t=await token();if(!t)return null;var r=await fetch(SB+'/rest/v1/app_data?select=data,updated_at&user_id=eq.'+AU.id,{headers:sbh(t)});if(!r.ok)throw new Error('pull '+r.status);var a=await r.json();return a[0]||null}
+function mark(s,t){lastPushed=s;try{localStorage.setItem('sb_pj_'+AU.id,s);localStorage.setItem('sb_last_'+AU.id,t)}catch(e){}}
+async function push(){var t=await token();if(!t)return;var s=JSON.stringify(bundle()),now=new Date().toISOString(),h=sbh(t);h.Prefer='resolution=merge-duplicates';var r=await fetch(SB+'/rest/v1/app_data',{method:'POST',headers:h,body:JSON.stringify({user_id:AU.id,data:bundle(),updated_at:now})});if(!r.ok)throw new Error('push '+r.status);mark(s,now)}
+function take(rem){applyB(rem.data);mark(JSON.stringify(bundle()),rem.updated_at)}
+async function syncNow(){if(!AU||busy)return;busy=true;setSt('Syncing...');
+try{if(!lastPushed)lastPushed=localStorage.getItem('sb_pj_'+AU.id)||'';
+var rem=await pull(),seen=localStorage.getItem('sb_last_'+AU.id)||'',cur=JSON.stringify(bundle());
+if(rem&&rem.data&&rem.data.tasks){
+if(!seen){if(hasLocal()&&cur!=JSON.stringify(rem.data)){if(confirm('This account already has saved data online. OK = use the online data. Cancel = replace it with the data on this device.'))take(rem);else await push()}else take(rem)}
+else if(new Date(rem.updated_at)>new Date(seen)&&cur==lastPushed)take(rem);
+else if(cur!=lastPushed)await push()}
+else await push();
+setSt('Synced at '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}))}
+catch(e){setSt(e instanceof TypeError?'Offline. Will retry.':'Sync problem: '+e.message)}
+busy=false}
+function setSt(s){syncSt=s;var e=$('sst');if(e)e.textContent=s}
+var acc=document.createElement('div');acc.id='acct';acc.className='card';$('drp').insertBefore(acc,$('drp').querySelector('.gh'));
+function acctRender(){if(AU){acc.innerHTML=`<b>${esc(AU.email||'Signed in')}</b><div class='sub' id='sst' style='margin:4px 0 8px'>${esc(syncSt)}</div><button class='btn' data-ac='sync'>Sync now</button> <button class='ghost' data-ac='out'>Log out</button>`}else{acc.innerHTML=`<b>Sync across devices</b><div class='sub' style='margin:4px 0 8px'>Create an account or log in to save your data online.</div><button class='btn' data-ac='in'>Sign up or log in</button>`}}
+var au=document.createElement('div');au.id='au';document.body.appendChild(au);var amode='in';
+function showAu(){var li=amode=='in';au.innerHTML=`<div><button class='x' id='auc' aria-label='Close' style='float:right;font-size:1.6rem'>\u00d7</button><h1 style='font-family:Georgia,serif'>${li?'Log in':'Create account'}</h1><p class='sub'>${li?'Welcome back. Your tasks and habits will sync.':'Save your tasks and habits and use them on any device.'}</p><input type='email' id='aem' placeholder='Email' autocomplete='email' style='width:100%;margin-bottom:10px'><input type='password' id='apw' placeholder='Password (6+ characters)' autocomplete='${li?'current-password':'new-password'}' style='width:100%;margin-bottom:10px'><div class='sub' id='amsg' style='color:var(--over)'></div><button class='btn' id='ago' style='width:100%'>${li?'Log in':'Create account'}</button><p class='sub' style='text-align:center;margin-top:14px'><a href='#' id='asw' style='color:var(--ac)'>${li?'New here? Create an account':'Have an account? Log in'}</a></p></div>`;au.style.display='block'}
+au.addEventListener('click',async function(e){var id=e.target.id;
+if(id=='auc')au.style.display='none';
+else if(id=='asw'){e.preventDefault();amode=amode=='in'?'up':'in';showAu()}
+else if(id=='ago'){var em=$('aem').value.trim(),pw=$('apw').value,m=$('amsg');m.style.color='var(--over)';if(!em||pw.length<6){m.textContent='Enter your email and a password of at least 6 characters.';return}m.textContent='';e.target.disabled=true;
+try{var j=await sbAuth(amode=='in'?'token?grant_type=password':'signup',{email:em,password:pw});if(j.access_token){setSess(j);au.style.display='none';acctRender();toast('Signed in. Syncing...');await syncNow()}else{m.style.color='var(--ac)';m.textContent='Account created. Check your email to confirm it, then log in.'}}
+catch(x){m.textContent=x instanceof TypeError?'No connection. Try again.':x.message}
+e.target.disabled=false}});
+acc.addEventListener('click',function(e){var a=e.target.dataset.ac;if(!a)return;if(a=='in'){dr.classList.remove('open');amode='in';showAu()}else if(a=='sync')syncNow();else if(a=='out'){logout();toast('Logged out. Your data stays on this device.')}});
+(function(){var h=location.hash;if(h.indexOf('access_token=')>-1){var p=new URLSearchParams(h.slice(1)),at=p.get('access_token');if(at){try{var pl=JSON.parse(atob(at.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));setSess({access_token:at,refresh_token:p.get('refresh_token'),expires_in:+p.get('expires_in')||3600,user:{id:pl.sub,email:pl.email}})}catch(e){}history.replaceState(null,'',location.pathname)}}})();
+acctRender();if(AU)syncNow();
+setInterval(function(){if(AU)syncNow()},20000);
+document.addEventListener('visibilitychange',function(){if(AU)syncNow()});
 setInterval(refresh,30000);
 setInterval(check,20000);check();drawDraft();render();bar();lRender();applyTheme();setMode(M);hCheck();if(!PF.done)showOb(true);
 </script>
